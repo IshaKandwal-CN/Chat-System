@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Advanced WebSocket Chat</title>
+  <style>
+    #chat {
+      border: 1px solid #ccc;
+      padding: 10px;
+      width: 400px;
+      height: 250px;
+      overflow-y: auto;
+    }
+    .message {
+      border-bottom: 1px solid #eee;
+      padding: 5px;
+      cursor: pointer;
+    }
+    .replying {
+      font-size: 12px;
+      color: gray;
+      margin-bottom: 5px;
+    }
+  </style>
+</head>
+<body>
+  <h2>WebSocket Chat Room</h2>
+
+  <label for="username">Enter Username:</label>
+  <input id="username" type="text" placeholder="Your name" />
+  <br><br>
+  <label for="threadId">Enter Thread ID:</label>
+  <input id="threadId" type="number" placeholder="Thread ID" />
+  <button onclick="connect()">Connect</button>
+
+  <h3 id="roomTitle"></h3>
+  <div id="chat"></div>
+
+  <div id="replyBox" style="display:none;" class="replying">
+    Replying to: <span id="replyToMsg"></span>
+    <button onclick="cancelReply()">❌ Cancel</button>
+  </div>
+
+  <input id="messageInput" type="text" placeholder="Type a message..." disabled />
+  <button id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+
+  <script>
+    let ws;
+    let replyTo = null; // holds the message being replied to
+
+    function connect() {
+      const threadId = document.getElementById("threadId").value;
+      const username = document.getElementById("username").value;
+
+      if (!threadId) {
+        alert("Please enter a thread ID");
+        return;
+      }
+
+      if (!username) {
+        alert("Please enter a username");
+        return;
+      }
+
+      if (ws) {
+        ws.close();
+      }
+
+      ws = new WebSocket(`ws://127.0.0.1:8000/ws/chat/${threadId}`);
+      document.getElementById("roomTitle").innerText = "Connected to Thread ID: " + threadId;
+
+      ws.onopen = () => {
+        // Send username as first message
+        ws.send(JSON.stringify({username: username}));
+        document.getElementById("messageInput").disabled = false;
+        document.getElementById("sendBtn").disabled = false;
+      };
+
+      ws.onmessage = (event) => {
+        const chat = document.getElementById("chat");
+
+        // timestamp
+        const time = new Date().toLocaleTimeString();
+
+        // Check if it's a system message (join/leave)
+        if (event.data.startsWith("***") && event.data.endsWith("***")) {
+          // System message, not clickable
+          const msgDiv = document.createElement("div");
+          msgDiv.className = "message";
+          msgDiv.innerHTML = `<em><strong>${time}</strong> - ${event.data}</em>`;
+          chat.appendChild(msgDiv);
+        } else {
+          // User message, clickable for reply
+          const msgDiv = document.createElement("div");
+          msgDiv.className = "message";
+          msgDiv.innerHTML = `<strong>${time}</strong> - ${event.data}`;
+          msgDiv.onclick = () => startReply(event.data);
+          chat.appendChild(msgDiv);
+        }
+
+        chat.scrollTop = chat.scrollHeight;
+      };
+
+      ws.onclose = () => {
+        document.getElementById("messageInput").disabled = true;
+        document.getElementById("sendBtn").disabled = true;
+        document.getElementById("roomTitle").innerText = "Disconnected";
+      };
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("messageInput");
+      if (input.value && ws && ws.readyState === WebSocket.OPEN) {
+        let finalMessage = input.value;
+        if (replyTo) {
+          finalMessage = `↪️ Reply to "${replyTo}": ${finalMessage}`;
+          cancelReply();
+        }
+        ws.send(finalMessage);
+        input.value = "";
+      }
+    }
+
+    function startReply(message) {
+      replyTo = message;
+      document.getElementById("replyToMsg").innerText = message;
+      document.getElementById("replyBox").style.display = "block";
+    }
+
+    function cancelReply() {
+      replyTo = null;
+      document.getElementById("replyBox").style.display = "none";
+    }
+  </script>
+</body>
+</html>
