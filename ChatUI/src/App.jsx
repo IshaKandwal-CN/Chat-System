@@ -29,6 +29,9 @@ const App = () => {
   const [loginEmail, setLoginEmail] = useState('');
   const [showLogin, setShowLogin] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [joinedThreads, setJoinedThreads] = useState(new Set());
+  const [showJoinModal, setShowJoinModal] = useState(false);
+  const [threadToJoin, setThreadToJoin] = useState(null);
 
   const messagesEndRef = useRef(null);
 
@@ -40,9 +43,16 @@ const App = () => {
 
   useEffect(() => {
     if (activeChat !== null) {
-      loadMessages(activeChat);
+      if (joinedThreads.has(activeChat)) {
+        loadMessages(activeChat);
+        setShowJoinModal(false);
+      } else {
+        setShowJoinModal(true);
+        setThreadToJoin(activeChat);
+        setMessages([]);
+      }
     }
-  }, [activeChat]);
+  }, [activeChat, joinedThreads]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -56,6 +66,8 @@ const App = () => {
       if (data.length > 0) {
         setActiveChat(data[0].id);
       }
+      // Assume user joined all threads initially for demo, or fetch joined threads from API
+      setJoinedThreads(new Set(data.map(t => t.id)));
     } catch (error) {
       console.error('Failed to load threads:', error);
     } finally {
@@ -66,7 +78,12 @@ const App = () => {
   const loadMessages = async (threadId) => {
     setLoading(true);
     try {
-      const data = await messagesAPI.getByThread(threadId);
+      let data = await messagesAPI.getByThread(threadId);
+      // Map messages to include user_name from currentUser if user_id matches
+      data = data.map(msg => ({
+        ...msg,
+        user_name: msg.user_name || (msg.user_id === currentUser?.id ? currentUser.username : 'Unknown')
+      }));
       setMessages(data);
     } catch (error) {
       console.error('Failed to load messages:', error);
@@ -102,10 +119,13 @@ const App = () => {
         thread_id: activeChat,
         user_id: currentUser.id,
       };
-      await messagesAPI.create(newMessage);
+      // Optimistically update messages for instant display
+      setMessages(prev => [...prev, { ...newMessage, id: Date.now(), created_at: new Date().toISOString(), user_name: currentUser.username || 'You' }]);
       setMessage('');
+      await messagesAPI.create(newMessage);
+      // Remove loadThreads to prevent resetting activeChat
+      // loadThreads();
       loadMessages(activeChat);
-      loadThreads();
     } catch (error) {
       console.error('Failed to send message:', error);
     }
@@ -114,6 +134,14 @@ const App = () => {
   const handleKeyPress = (e) => {
     if (e.key === 'Enter') {
       handleSendMessage();
+    }
+  };
+
+  const handleJoinThread = () => {
+    if (threadToJoin !== null) {
+      // Simulate join thread API call or logic
+      setJoinedThreads(prev => new Set(prev).add(threadToJoin));
+      setShowJoinModal(false);
     }
   };
 
@@ -158,19 +186,24 @@ const App = () => {
             <div
               key={thread.id}
               onClick={() => setActiveChat(thread.id)}
-              className={`p-3 rounded cursor-pointer mb-2 ${
-                activeChat === thread.id ? 'bg-purple-700' : 'hover:bg-gray-700'
+              className={`p-3 rounded cursor-pointer mb-2 flex items-center ${
+                activeChat === thread.id ? 'bg-purple-700 border-l-4 border-lime-400' : 'hover:bg-gray-700'
               }`}
             >
-              <p className="font-semibold">{thread.title}</p>
+              <p className="font-semibold flex-1">{thread.title}</p>
               <p className="text-sm text-gray-400 truncate">{thread.messages.length} messages</p>
+              {joinedThreads.has(thread.id) ? (
+                <span className="ml-2 text-lime-400 text-xs font-semibold">Joined</span>
+              ) : (
+                <span className="ml-2 text-red-400 text-xs font-semibold">Not Joined</span>
+              )}
             </div>
           ))}
         </div>
       </div>
 
       {/* Chat Area */}
-      <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col relative">
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4">
           {messages.map((msg) => (
@@ -181,6 +214,7 @@ const App = () => {
               }`}
             >
               <div className="max-w-xs p-3 rounded-lg bg-gray-700">
+                <p className="font-semibold text-sm">{msg.user_name || 'Unknown'}</p>
                 <p>{msg.content}</p>
                 <p className="text-xs text-gray-400 mt-1">{new Date(msg.created_at).toLocaleString()}</p>
               </div>
@@ -202,15 +236,16 @@ const App = () => {
               onKeyPress={handleKeyPress}
               placeholder="Type a message..."
               className="flex-1 bg-transparent text-white placeholder-gray-400 focus:outline-none"
+              disabled={!joinedThreads.has(activeChat)}
             />
             <button className="text-gray-400 hover:text-white transition-colors">
               <Smile size={20} />
             </button>
             <button
               onClick={handleSendMessage}
-              disabled={!message.trim()}
+              disabled={!message.trim() || !joinedThreads.has(activeChat)}
               className={`transition-colors ${
-                message.trim()
+                message.trim() && joinedThreads.has(activeChat)
                   ? 'text-purple-400 hover:text-purple-300'
                   : 'text-gray-500 cursor-not-allowed'
               }`}
@@ -219,6 +254,22 @@ const App = () => {
             </button>
           </div>
         </div>
+
+        {/* Join Thread Modal */}
+        {showJoinModal && (
+          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 backdrop-blur-sm">
+            <div className="bg-gray-800 p-6 rounded-lg shadow-lg w-96 text-center">
+              <h2 className="text-xl mb-4">Join Thread</h2>
+              <p className="mb-6">You need to join this thread to participate.</p>
+              <button
+                onClick={handleJoinThread}
+                className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded"
+              >
+                Join
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
